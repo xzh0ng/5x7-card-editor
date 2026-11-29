@@ -26,5 +26,14 @@ withDpi=async(blob,dpi)=>{
  profilePromise??=fetch(new URL('./vendor/sRGB.icc',self.location.href)).then(r=>{if(!r.ok)throw Error('Could not load the bundled sRGB export profile.');return r.arrayBuffer();});
  const profile=new Uint8Array(await profilePromise),length=profile.length+16;
  const header=new Uint8Array([255,226,length>>8,length&255,73,67,67,95,80,82,79,70,73,76,69,0,1,1]);
- return new Blob([bytes.slice(0,2),header,profile,bytes.slice(2)],{type:'image/jpeg'});
+ // Some browsers already emit an ICC profile. Replace it rather than creating
+ // duplicate ICC chunks, which image readers can reject as an invalid profile.
+ const segments=[];let offset=2;
+ while(offset+4<bytes.length&&bytes[offset]===255){
+  const marker=bytes[offset+1];if(marker===0xda||marker===0xd9)break;
+  const size=bytes[offset+2]*256+bytes[offset+3];if(size<2||offset+size+2>bytes.length)break;
+  const icc=marker===0xe2&&String.fromCharCode(...bytes.slice(offset+4,offset+16))==='ICC_PROFILE\0';
+  if(!icc)segments.push(bytes.slice(offset,offset+size+2));offset+=size+2;
+ }
+ return new Blob([bytes.slice(0,2),header,profile,...segments,bytes.slice(offset)],{type:'image/jpeg'});
 };
